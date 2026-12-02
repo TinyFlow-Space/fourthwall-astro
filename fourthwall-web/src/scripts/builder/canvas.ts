@@ -1,7 +1,8 @@
 import { at, insert, remove, setIfMissing } from "@sanity/mutate";
-import { getDocuments, mountDocumentsBridge } from "./documents";
-// Inlined and injected on init, so public pages never ship these styles.
-import css from "./canvas.css?inline";
+import { randomKey, reKey, resolve } from "./data";
+import { mountDocumentsBridge, patch as send, type PatchList } from "./documents";
+import { allowRefresh, holdRefresh, initInline, isEditing, placeBar, textAt } from "./inline";
+import { button, editingOn, layer, show, toast } from "./ui";
 
 /**
  * Canvas tools for the Presentation preview, driven by the data-fw-* markers
@@ -11,7 +12,8 @@ import css from "./canvas.css?inline";
  * - drag the grip into any slot that accepts the item (same list, another
  *   section, into a card/grid/slider…), with a drop line showing the spot;
  * - "+" inserts a new item at that exact position (a menu appears when the
- *   slot accepts several block types); empty slots get their own "+".
+ *   slot accepts several block types); empty slots get their own "+";
+ * - click text → type in place (see ./inline.ts).
  *
  * Writes go through Presentation's document store (see ./documents.ts).
  */
@@ -62,9 +64,9 @@ function itemsOf(slot: HTMLElement): Item[] {
     .filter((item) => !seen.has(item.path) && seen.add(item.path));
 }
 
-/** The array path an element sits in, walking up through slots. */
+/** The slots under a point, innermost first (looking past the fixed header). */
 function slotsAt(x: number, y: number): HTMLElement[] {
-  const hit = document.elementsFromPoint(x, y).find((el) => !layer.contains(el));
+  const hit = document.elementsFromPoint(x, y).find((el) => !layer.contains(el) && el.closest(SLOT));
   const slots: HTMLElement[] = [];
   for (let el = hit?.closest<HTMLElement>(SLOT); el; el = el.parentElement?.closest<HTMLElement>(SLOT) ?? null)
     slots.push(el);
@@ -73,54 +75,20 @@ function slotsAt(x: number, y: number): HTMLElement[] {
 
 // ---------- patches ----------
 
-function randomKey() {
-  const bytes = crypto.getRandomValues(new Uint8Array(12));
-  return [...bytes].map((b) => (b % 36).toString(36)).join("");
-}
-/**
- * Deep clone with fresh `_key`s, so copies never collide with originals.
- * Objects inside arrays always get a key (Sanity requires one per item).
- */
-function reKey<T>(value: T): T {
-  if (Array.isArray(value))
-    return value.map((entry) => {
-      const copy = reKey(entry);
-      return copy && typeof copy === "object" && !Array.isArray(copy)
-        ? { ...copy, _key: randomKey() }
-        : copy;
-    }) as T;
-  if (value && typeof value === "object")
-    return Object.fromEntries(
-      Object.entries(value).map(([k, v]) => [k, k === "_key" ? randomKey() : reKey(v)]),
-    ) as T;
-  return value;
-}
-/** Resolve `a[_key=="x"].b` in a document snapshot. */
-function resolve(root: unknown, path: string): unknown {
-  let node: unknown = root;
-  for (const [, field, key] of path.matchAll(/([A-Za-z0-9_]+)|\[_key=="([^"]+)"\]/g)) {
-    if (field) node = (node as Record<string, unknown> | undefined)?.[field];
-    else node = Array.isArray(node) ? node.find((item) => item?._key === key) : undefined;
-    if (node === undefined) return undefined;
-  }
-  return node;
-}
-
-type PatchList = ReturnType<typeof at>[];
 async function patch(docId: string, build: (snapshot: unknown) => PatchList) {
-  try {
-    const documents = await getDocuments();
-    await documents.getDocument(docId).patch(async ({ getSnapshot }) => build(await getSnapshot()));
-  } catch (error) {
-    console.error("[canvas]", error);
-    toast("Couldn't save that change — reload the preview and try again.");
-  }
+  allowRefresh();
+  if (!(await send(docId, build))) toast("Couldn't save that change — reload the preview and try again.");
 }
 
 function insertOps(slotPath: string, value: unknown, ref: Item | null, position: "before" | "after"): PatchList {
-  return ref
-    ? [at(slotPath, insert(value, position, { _key: ref.key }))]
-    : [at(slotPath, setIfMissing([])), at(slotPath, insert(value, "after", -1))];
+  if (ref) return [at(slotPath, insert(value, position, { _key: ref.key }))];
+  // An empty slot: make sure the array (and a section's container) exists.
+  const owner = slotPath.replace(/\.[^.]+$/, "");
+  return [
+    ...(owner.endsWith(".container") ? [at(owner, setIfMissing({ _type: "container" }))] : []),
+    at(slotPath, setIfMissing([])),
+    at(slotPath, insert(value, "after", -1)),
+  ];
 }
 
 function moveItem(item: Item, drop: Drop) {
@@ -175,7 +143,13 @@ const paragraph = () => ({ _type: "paragraph", text: text("Write a sentence or t
 const groupButton = () => ({ _type: "groupButton", label: "Button", href: "#", newTab: false, style: "primary", size: "md" });
 const card = () => ({ _type: "card", variant: "surface", padding: 28, gap: 12, radius: 14, content: [heading("Card title", "md"), paragraph()] });
 const DEFAULTS: Record<string, () => Record<string, unknown>> = {
-  section: () => ({ _type: "section", name: "Section", theme: "light", paddingTop: 96, paddingBottom: 96, gap: 16, maxWidth: 1240, contentAlign: "start", content: [heading(), paragraph()] }),
+  section: () => ({
+    _type: "section",
+    name: "Section",
+    theme: "light",
+    padding: { top: "md", bottom: "md", left: "md", right: "md" },
+    container: { _type: "container", width: "container", layout: "stack", gap: "md", align: "left", verticalAlign: "stretch", content: [heading(), paragraph()] },
+  }),
   eyebrow: () => ({ _type: "eyebrow", text: "Eyebrow", size: "sm", color: "muted", align: "auto" }),
   heading: () => heading(),
   paragraph,
@@ -215,8 +189,6 @@ function addItem(slot: HTMLElement, type: string, ref: Item | null, position: "b
 
 // ---------- UI layer ----------
 
-const layer = document.createElement("div");
-layer.className = "fw-canvas";
 const grip = button("fw-canvas-grip", "⠿", "Drag to move");
 const before = button("fw-canvas-plus", "+", "Add before");
 const after = button("fw-canvas-plus", "+", "Add after");
@@ -227,34 +199,9 @@ const line = document.createElement("div");
 line.className = "fw-canvas-line";
 const ghost = document.createElement("div");
 ghost.className = "fw-canvas-ghost";
-const message = document.createElement("div");
-message.className = "fw-canvas-toast";
-message.setAttribute("role", "status");
-const style = document.createElement("style");
-style.textContent = css;
-layer.append(style, grip, before, after, empty, line, ghost, menu, message);
+layer.append(grip, before, after, empty, line, ghost, menu);
 
-function button(className: string, label: string, title: string) {
-  const el = document.createElement("button");
-  el.type = "button";
-  el.className = className;
-  el.textContent = label;
-  el.title = title;
-  el.setAttribute("aria-label", title);
-  return el;
-}
-const show = (el: HTMLElement, x: number, y: number) => {
-  el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
-  el.hidden = false;
-};
 const hideAll = () => [grip, before, after, empty, line, ghost].forEach((el) => (el.hidden = true));
-let toastTimer: ReturnType<typeof setTimeout>;
-function toast(text: string) {
-  message.textContent = text;
-  message.hidden = false;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (message.hidden = true), 4000);
-}
 
 /** Whether the siblings of an item run left-to-right (rows, tracks, grids). */
 function horizontal(item: Item): boolean {
@@ -275,19 +222,21 @@ let menuOpen = false;
 
 function place() {
   hideAll();
-  if (dragging) return;
+  if (dragging || isEditing() || !editingOn()) return;
   if (hovered && document.contains(hovered.el)) {
     const r = hovered.el.getBoundingClientRect();
     const row = horizontal(hovered);
-    show(grip, Math.min(r.right, innerWidth) - 34, Math.max(r.top, 0) + 6);
+    // Controls touch the item but stay clear of it, so short text stays clickable.
+    if (r.height < 72) show(grip, Math.min(r.right - 2, innerWidth - 32), Math.max(r.top + r.height / 2 - 14, 0));
+    else show(grip, Math.min(r.right, innerWidth) - 34, Math.max(r.top, 0) + 6);
     const slot = hovered.el.parentElement?.closest<HTMLElement>(`[data-fw-slot="${CSS.escape(hovered.parent)}"]`);
     if (slot && insertableTypes(slot).length) {
       if (row) {
-        show(before, r.left - 13, r.top + r.height / 2 - 13);
-        show(after, r.right - 13, r.top + r.height / 2 - 13);
+        show(before, Math.max(r.left - 24, 0), r.top + r.height / 2 - 13);
+        show(after, Math.min(r.right - 2, innerWidth - 26), r.top + r.height / 2 - 13);
       } else {
-        show(before, r.left + r.width / 2 - 13, r.top - 13);
-        show(after, r.left + r.width / 2 - 13, r.bottom - 13);
+        show(before, r.left + r.width / 2 - 13, Math.max(r.top - 24, 0));
+        show(after, r.left + r.width / 2 - 13, Math.min(r.bottom - 2, innerHeight - 26));
       }
     }
   }
@@ -297,10 +246,21 @@ function place() {
   }
 }
 
+// Text that can be typed into shows a text cursor.
+let hinted: HTMLElement | null = null;
+function hintText(target: Element) {
+  const text = editingOn() ? textAt(target)?.el ?? null : null;
+  if (text === hinted) return;
+  hinted?.removeAttribute("data-fw-hint");
+  text?.setAttribute("data-fw-hint", "");
+  hinted = text;
+}
+
 function onPointerMove(event: PointerEvent) {
-  if (dragging || menuOpen) return;
+  if (dragging || menuOpen || isEditing()) return;
   const target = event.target as Element | null;
   if (!target || layer.contains(target)) return; // keep controls while using them
+  hintText(target);
   const el = target.closest<HTMLElement>(ITEM);
   const slot = target.closest<HTMLElement>(SLOT);
   // The innermost empty slot gets "+ Add"; when it sits inside the hovered item
@@ -448,17 +408,25 @@ export function initCanvas() {
   document.documentElement.dataset.fwEditing = "";
   closeMenu();
   hideAll();
-  message.hidden = true;
   document.body.append(layer);
+  const disposeInline = initInline(place);
   let frame = 0;
   const follow = () => {
     cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(place);
+    frame = requestAnimationFrame(() => {
+      place();
+      placeBar();
+    });
   };
   const onKey = (event: KeyboardEvent) => {
     if (event.key !== "Escape") return;
     closeMenu();
     endDrag(false);
+  };
+  // Presentation's Edit toggle (also Alt and Cmd+\): show or hide the controls.
+  const onToggle = (event: Event) => {
+    const { type } = (event as MessageEvent).data ?? {};
+    if (event.type !== "message" || type === "presentation/toggle-overlay") setTimeout(follow, 150);
   };
   const onDown = (event: PointerEvent) => {
     if (menuOpen && !menu.contains(event.target as Node)) closeMenu();
@@ -468,13 +436,17 @@ export function initCanvas() {
   addEventListener("scroll", follow, { passive: true, capture: true });
   addEventListener("resize", follow);
   addEventListener("keydown", onKey);
-  return () => {
+  for (const name of ["message", "keydown", "keyup"]) addEventListener(name, onToggle);
+  const dispose = () => {
+    disposeInline();
     removeEventListener("pointermove", onPointerMove);
     removeEventListener("pointerdown", onDown, true);
     removeEventListener("scroll", follow, true);
     removeEventListener("resize", follow);
     removeEventListener("keydown", onKey);
+    for (const name of ["message", "keydown", "keyup"]) removeEventListener(name, onToggle);
     layer.remove();
     delete document.documentElement.dataset.fwEditing;
   };
+  return { dispose, holdRefresh };
 }

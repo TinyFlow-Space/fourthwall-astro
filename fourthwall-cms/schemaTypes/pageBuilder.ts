@@ -11,6 +11,7 @@ import { TagIcon } from "@sanity/icons/Tag";
 import { ThListIcon } from "@sanity/icons/ThList";
 import { UsersIcon } from "@sanity/icons/Users";
 import { builderTypes } from "./builder/blocks";
+import { paddingField } from "./builder/fields";
 import {
   defineArrayMember,
   defineField,
@@ -54,7 +55,7 @@ const builtInTypes = builtInSections.map(({ name, title, icon }) =>
     type: "object",
     icon,
     description: `Edit its text under "Section text and links → Homepage – ${title}" (or click the text on the canvas).`,
-    fields: [hiddenField],
+    fields: [hiddenField, paddingField(true)],
     preview: {
       select: { hidden: "hidden" },
       prepare: ({ hidden }) => ({

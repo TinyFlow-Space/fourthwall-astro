@@ -9,8 +9,10 @@ import { visualEditingEnabled } from "./sanity/stega.ts";
  * - A **slot** is an array that accepts items: `data-fw-slot` (the array path)
  *   and `data-fw-accepts` (space-separated item types).
  *
- * The canvas tools script (scripts/builder/canvas.ts) reads only these
- * attributes to drag items between slots and to insert new ones.
+ * - A **text** element can be typed into directly: `data-fw-text` (the field's
+ *   path) and `data-fw-kind` ("string" or "rich").
+ *
+ * The canvas tools (scripts/builder) read only these attributes.
  */
 type Attrs = Record<string, string | undefined>;
 
@@ -33,7 +35,7 @@ export const ACCEPTS = {
     "homeFaq",
     "section",
   ],
-  section: [...TEXT, ...MEDIA, "card", "grid", "slider"],
+  container: [...TEXT, ...MEDIA, "card", "grid", "slider"],
   card: [...TEXT, ...MEDIA],
   grid: ["card", ...MEDIA, ...TEXT],
   slider: ["card", ...MEDIA],
@@ -74,6 +76,19 @@ export function slotAttrs(
   return {
     "data-fw-slot": arrayPath,
     "data-fw-accepts": accepts.join(" "),
+    "data-fw-doc": ctx.documentId,
+  };
+}
+
+export function textAttrs(
+  ctx: EditContext,
+  path: string,
+  kind: "string" | "rich",
+): Attrs {
+  if (!ctx.editing) return {};
+  return {
+    "data-fw-text": path,
+    "data-fw-kind": kind,
     "data-fw-doc": ctx.documentId,
   };
 }

@@ -122,6 +122,27 @@ const linkFields = [
 ];
 export { linkFields };
 
+const PADDING: [string, string][] = [["none", "None"], ["sm", "Small"], ["md", "Medium"], ["lg", "Large"]];
+
+/**
+ * Section padding presets. Builder sections set all four sides (Medium by
+ * default); the site's own sections only top/bottom, where "Default" keeps
+ * the spacing they were designed with.
+ */
+export function paddingField(builtIn = false) {
+  const sides = builtIn ? ["top", "bottom"] : ["top", "bottom", "left", "right"];
+  const options: [string, string][] = builtIn ? [["default", "Default"], ...PADDING] : PADDING;
+  return defineField({
+    name: "padding",
+    title: "Section padding",
+    type: "object",
+    options: { collapsible: false },
+    fields: sides.map((side) =>
+      choiceField(side, side[0].toUpperCase() + side.slice(1), options, builtIn ? "default" : "md"),
+    ),
+  });
+}
+
 /** Turns a plain string into a one-paragraph Portable Text value. */
 export function textBlocks(text: string) {
   const key = Math.random().toString(36).slice(2, 10);

@@ -1,14 +1,14 @@
 ---
-import { blocks, focalPoint, num, str, type BuilderImage, type EditContext } from "@/lib/builder";
+import { blocks, editAttribute, focalPoint, num, oneOf, paddingClasses, type BuilderImage, type EditContext } from "@/lib/builder";
 import type { PageSection } from "@/lib/sanity/content";
 import { imageUrl } from "@/lib/sanity/presentation";
 import Blocks from "./blocks.astro";
 import { ACCEPTS, slotAttrs } from "@/lib/canvas";
 
 /**
- * A page-builder Section: theme (light/dark/brand) cascades through CSS custom
- * properties to every nested block; spacing, layout and background come from
- * the section's Styles fields.
+ * A page-builder Section. The section owns the surface (theme, padding,
+ * background, height); its Container owns width and layout and holds every
+ * block. The theme cascades through CSS custom properties to nested blocks.
  */
 interface Props {
   section: PageSection;
@@ -17,22 +17,27 @@ interface Props {
   ctx: EditContext;
 }
 const { section, path, ctx } = Astro.props;
-const theme = ["dark", "brand"].includes(str(section.theme)) ? str(section.theme) : "light";
-const align = ["center", "end"].includes(str(section.contentAlign)) ? str(section.contentAlign) : "start";
+const theme = oneOf(section.theme, ["light", "dark", "brand"], "light");
 const background = section.backgroundImage as BuilderImage | undefined;
 const backgroundSrc = imageUrl(background, 2400);
-const content = blocks(section.content);
+
+const container = (section.container ?? {}) as Record<string, unknown>;
+const containerPath = `${path}.container`;
+const content = blocks(container.content);
+const width = oneOf(container.width, ["container", "narrow", "full"], "container");
+const layout = oneOf(container.layout, ["stack", "columns2", "columns3", "columns4"], "stack");
+const gap = oneOf(container.gap, ["none", "sm", "md", "lg"], "md");
+const align = oneOf(container.align, ["left", "center", "right"], "left");
+const vertical = oneOf(container.verticalAlign, ["stretch", "start", "center", "end"], "stretch");
 ---
 
 <section
-  class:list={["pb-section", `pb-theme-${theme}`, `pb-section-${align}`, section.fullHeight === true && "pb-section-full"]}
-  style={{
-    "--pb-pt": `${num(section.paddingTop, 96)}px`,
-    "--pb-pb": `${num(section.paddingBottom, 96)}px`,
-    "--pb-gap": `${num(section.gap, 16)}px`,
-    "--pb-max": `${num(section.maxWidth, 1240)}px`,
-    justifyContent: section.fullHeight === true ? str(section.verticalAlign, "center") : undefined,
-  }}
+  class:list={[
+    "pb-section",
+    `pb-theme-${theme}`,
+    ...paddingClasses(section.padding, "md"),
+    section.fullHeight === true && "pb-section-full",
+  ]}
 >
   {backgroundSrc && (
     <div class="pb-section-bg" aria-hidden="true">
@@ -40,11 +45,15 @@ const content = blocks(section.content);
       <div class="pb-section-overlay" style={{ opacity: num(section.overlayOpacity, 40) / 100 }}></div>
     </div>
   )}
-  <div class="pb-section-inner" {...slotAttrs(ctx, `${path}.content`, ACCEPTS.section)}>
+  <div
+    class:list={["pb-container", `pb-width-${width}`, `pb-${layout}`, `pb-gap-${gap}`, `pb-align-${align}`, `pb-valign-${vertical}`]}
+    data-sanity={editAttribute(ctx, containerPath)}
+    {...slotAttrs(ctx, `${containerPath}.content`, ACCEPTS.container)}
+  >
     {content.length ? (
-      <Blocks items={content} path={`${path}.content`} ctx={ctx} />
+      <Blocks items={content} path={`${containerPath}.content`} ctx={ctx} />
     ) : (
-      ctx.editing && <div class="pb-placeholder">Empty section — hover here and press + to add a block.</div>
+      ctx.editing && <div class="pb-placeholder">Empty container — hover here and press + to add a block.</div>
     )}
   </div>
 </section>
@@ -85,6 +94,27 @@ const content = blocks(section.content);
     --pb-btn2-bg: #ffffff26;
   }
 
+  /* ---- Padding presets (top/bottom/left/right) ---- */
+  .pb-pt-none { --pb-pt: 0px; }
+  .pb-pt-sm { --pb-pt: clamp(2rem, 1.2rem + 2.5vw, 3.5rem); }
+  .pb-pt-md { --pb-pt: clamp(3.5rem, 2rem + 4.5vw, 6.5rem); }
+  .pb-pt-lg { --pb-pt: clamp(5rem, 2.5rem + 8vw, 11rem); }
+  .pb-pb-none { --pb-pb: 0px; }
+  .pb-pb-sm { --pb-pb: clamp(2rem, 1.2rem + 2.5vw, 3.5rem); }
+  .pb-pb-md { --pb-pb: clamp(3.5rem, 2rem + 4.5vw, 6.5rem); }
+  .pb-pb-lg { --pb-pb: clamp(5rem, 2.5rem + 8vw, 11rem); }
+  .pb-pl-none { --pb-pl: 0px; }
+  .pb-pl-sm { --pb-pl: clamp(0.75rem, 0.6rem + 0.5vw, 1rem); }
+  .pb-pl-md { --pb-pl: clamp(1rem, 1.5038vw + 0.6476rem, 2rem); }
+  .pb-pl-lg { --pb-pl: clamp(1.25rem, 6vw, 6rem); }
+  .pb-pr-none { --pb-pr: 0px; }
+  .pb-pr-sm { --pb-pr: clamp(0.75rem, 0.6rem + 0.5vw, 1rem); }
+  .pb-pr-md { --pb-pr: clamp(1rem, 1.5038vw + 0.6476rem, 2rem); }
+  .pb-pr-lg { --pb-pr: clamp(1.25rem, 6vw, 6rem); }
+  /* The site's own sections: only the chosen sides are overridden. */
+  .pb-padded[class*="pb-pt-"] > section { padding-top: var(--pb-pt); }
+  .pb-padded[class*="pb-pb-"] > section { padding-bottom: var(--pb-pb); }
+
   /* ---- Section ---- */
   .pb-section {
     position: relative;
@@ -93,37 +123,50 @@ const content = blocks(section.content);
     flex-direction: column;
     background: var(--pb-bg);
     color: var(--pb-fg);
-    padding: var(--pb-pt) clamp(1rem, 1.5038vw + 0.6476rem, 2rem) var(--pb-pb);
-    /* Default alignment inherited by blocks set to "Auto". */
-    --pb-ms: 0;
-    --pb-me: auto;
-    --pb-justify: flex-start;
-    text-align: left;
-  }
-  .pb-section-center {
-    --pb-ms: auto;
-    --pb-me: auto;
-    --pb-justify: center;
-    text-align: center;
-  }
-  .pb-section-end {
-    --pb-ms: auto;
-    --pb-me: 0;
-    --pb-justify: flex-end;
-    text-align: right;
+    padding: var(--pb-pt) var(--pb-pr) var(--pb-pb) var(--pb-pl);
   }
   .pb-section-full {
     min-height: 100svh;
   }
-  .pb-section-inner {
+
+  /* ---- Container: the single slot every block of a section lives in ---- */
+  .pb-container {
     position: relative;
+    flex: 1 1 auto;
     width: 100%;
-    max-width: var(--pb-max);
     margin-inline: auto;
-    display: flex;
-    flex-direction: column;
     gap: var(--pb-gap);
   }
+  .pb-container > * { min-width: 0; }
+  .pb-width-container { max-width: 77.5rem; }
+  .pb-width-narrow { max-width: 50rem; }
+  .pb-width-full { max-width: none; }
+  .pb-gap-none { --pb-gap: 0px; }
+  .pb-gap-sm { --pb-gap: 0.75rem; }
+  .pb-gap-md { --pb-gap: clamp(1.25rem, 1rem + 0.8vw, 1.75rem); }
+  .pb-gap-lg { --pb-gap: clamp(2rem, 1.2rem + 3vw, 4rem); }
+  .pb-stack { display: flex; flex-direction: column; justify-content: var(--pb-valign); }
+  .pb-columns2,
+  .pb-columns3,
+  .pb-columns4 {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: var(--pb-valign);
+    align-content: var(--pb-valign);
+  }
+  @media (min-width: 768px) {
+    .pb-columns2,
+    .pb-columns3,
+    .pb-columns4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (min-width: 992px) {
+    .pb-columns3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .pb-columns4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  }
+  .pb-valign-stretch { --pb-valign: stretch; }
+  .pb-valign-start { --pb-valign: start; }
+  .pb-valign-center { --pb-valign: center; }
+  .pb-valign-end { --pb-valign: end; }
   .pb-section-bg,
   .pb-section-bg img,
   .pb-section-overlay {
@@ -140,7 +183,7 @@ const content = blocks(section.content);
     background: #000;
   }
 
-  /* ---- Alignment (explicit per block; "Auto" inherits the vars above) ---- */
+  /* ---- Alignment: set by the container, or explicitly by one block ---- */
   .pb-align-left { --pb-ms: 0; --pb-me: auto; --pb-justify: flex-start; text-align: left; }
   .pb-align-center { --pb-ms: auto; --pb-me: auto; --pb-justify: center; text-align: center; }
   .pb-align-right { --pb-ms: auto; --pb-me: 0; --pb-justify: flex-end; text-align: right; }

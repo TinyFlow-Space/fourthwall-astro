@@ -1,6 +1,6 @@
 ---
-import { alignClass, blocks, num, space, str, type Block, type EditContext } from "@/lib/builder";
-import { ACCEPTS, itemAttrs, slotAttrs } from "@/lib/canvas";
+import { alignClass, blocks, keyed, num, space, str, type Block, type EditContext } from "@/lib/builder";
+import { ACCEPTS, itemAttrs, slotAttrs, textAttrs } from "@/lib/canvas";
 import ButtonLink from "../button-link.astro";
 interface Props { block: Block; attrs?: Record<string, string | undefined>; path: string; ctx: EditContext }
 const { block, attrs, path, ctx } = Astro.props;
@@ -14,6 +14,10 @@ const buttons = blocks(block.buttons);
   {...slotAttrs(ctx, `${path}.buttons`, ACCEPTS.buttonGroup)}
 >
   {buttons.map((button) => (
-    <ButtonLink button={button} attrs={itemAttrs(ctx, `${path}.buttons`, button._key, "groupButton")} />
+    <ButtonLink
+      button={button}
+      attrs={itemAttrs(ctx, `${path}.buttons`, button._key, "groupButton")}
+      text={textAttrs(ctx, `${keyed(`${path}.buttons`, button._key)}.label`, "string")}
+    />
   ))}
 </div>

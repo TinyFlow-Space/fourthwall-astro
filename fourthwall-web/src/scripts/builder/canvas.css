@@ -133,3 +133,35 @@ html[data-fw-editing] [data-fw-slot] {
   cursor: default;
   opacity: 0.5;
 }
+/* Inline text editing */
+[data-fw-hint],
+[data-fw-hint] * {
+  cursor: text !important;
+}
+[data-fw-typing] {
+  outline: 2px solid #556bfc !important;
+  outline-offset: 0;
+  cursor: text !important;
+  user-select: text !important;
+  -webkit-user-select: text !important;
+  min-width: 1ch;
+}
+.fw-canvas-bar {
+  display: flex;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 8px;
+  background: #0a0a0a;
+  box-shadow: 0 4px 16px #0004;
+}
+.fw-canvas-tool {
+  min-width: 28px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 5px;
+  background: transparent;
+  color: #fff;
+}
+.fw-canvas-tool:hover {
+  background: #ffffff26;
+}

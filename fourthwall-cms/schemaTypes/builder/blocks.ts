@@ -15,6 +15,7 @@ import {
   choiceField,
   colorField,
   linkFields,
+  paddingField,
   plainText,
   responsiveNumberField,
   richTextField,
@@ -23,14 +24,14 @@ import {
 } from "./fields";
 
 /**
- * Composable building blocks for the page builder. A Section holds any block;
- * Card, Grid, Slider and Button Group hold blocks of their own, so sections can
- * be composed from scratch on the Presentation canvas.
+ * Composable building blocks for the page builder. A Section's Container holds
+ * any block; Card, Grid, Slider and Button Group hold blocks of their own, so
+ * sections can be composed from scratch on the Presentation canvas.
  */
 const members = (...types: string[]) => types.map((type) => defineArrayMember({ type }));
 const TEXT_BLOCKS = ["eyebrow", "heading", "paragraph", "button", "buttonGroup"];
 const MEDIA_BLOCKS = ["imageBlock", "loopingVideo"];
-export const sectionMembers = () =>
+export const containerMembers = () =>
   members(...TEXT_BLOCKS, ...MEDIA_BLOCKS, "card", "grid", "slider");
 
 const ASPECT_RATIOS: [string, string][] = [
@@ -233,37 +234,50 @@ export const slider = defineType({
   preview: { select: { slides: "slides", perView: "slidesPerView.desktop" }, prepare: ({ slides, perView }) => ({ title: "Slider", subtitle: `${slides?.length ?? 0} slide(s) · ${perView ?? 3} per view` }) },
 });
 
+/** Every block of a Section lives in its Container, which sets width and layout. */
+export const container = defineType({
+  name: "container",
+  title: "Container",
+  type: "object",
+  icon: InlineIcon,
+  fields: [
+    defineField({ name: "content", title: "Blocks", type: "array", of: containerMembers() }),
+    choiceField("width", "Width", [["container", "Container"], ["narrow", "Narrow"], ["full", "Full width"]], "container", "radio", {
+      description: "Container matches the rest of the site (1240px); Narrow suits reading (800px).",
+    }),
+    choiceField("layout", "Layout", [["stack", "Stack"], ["columns2", "2 columns"], ["columns3", "3 columns"], ["columns4", "4 columns"]], "stack", "radio", {
+      description: "Columns become two on tablets and one on phones.",
+    }),
+    choiceField("gap", "Space between blocks", [["none", "None"], ["sm", "Small"], ["md", "Medium"], ["lg", "Large"]], "md"),
+    choiceField("align", "Alignment", [["left", "Left"], ["center", "Center"], ["right", "Right"]], "left"),
+    choiceField("verticalAlign", "Vertical alignment", [["stretch", "Fill"], ["start", "Top"], ["center", "Center"], ["end", "Bottom"]], "stretch", "radio", {
+      description: "Used with columns or a full-height section.",
+    }),
+  ],
+});
+
 export const section = defineType({
   name: "section",
   title: "Section",
   type: "object",
   icon: MasterDetailIcon,
   groups: [
-    { name: "content", title: "Content", default: true },
-    { name: "styles", title: "Styles" },
+    { name: "container", title: "Container", default: true },
+    { name: "style", title: "Style" },
   ],
   fields: [
-    defineField({ name: "name", title: "Internal name", type: "string", group: "content", initialValue: "Section", description: "Only shown in the Studio." }),
-    defineField({ name: "content", type: "array", group: "content", of: sectionMembers() }),
-    { ...choiceField("theme", "Theme", [["light", "Light"], ["dark", "Dark"], ["brand", "Brand"]], "light", "radio", { description: "Cascades colors to every block inside." }), group: "styles" },
-    sliderField({ name: "paddingTop", title: "Padding top", group: "styles", min: 0, max: 240, step: 8, suffix: "px", initialValue: 96 }),
-    sliderField({ name: "paddingBottom", title: "Padding bottom", group: "styles", min: 0, max: 240, step: 8, suffix: "px", initialValue: 96 }),
-    sliderField({ name: "gap", title: "Gap between blocks", group: "styles", min: 0, max: 80, step: 2, suffix: "px", initialValue: 16 }),
-    sliderField({ name: "maxWidth", title: "Container max width", group: "styles", min: 480, max: 1600, step: 20, suffix: "px", initialValue: 1240 }),
-    { ...choiceField("contentAlign", "Horizontal alignment", [["start", "Left"], ["center", "Center"], ["end", "Right"]], "start"), group: "styles" },
-    defineField({ name: "fullHeight", title: "Full viewport height", type: "boolean", group: "styles", initialValue: false, description: "Great for heroes." }),
-    {
-      ...choiceField("verticalAlign", "Vertical alignment", [["start", "Top"], ["center", "Center"], ["end", "Bottom"]], "center", "radio", {
-        hidden: ({ parent }) => !(parent as { fullHeight?: boolean } | undefined)?.fullHeight,
-      }),
-      group: "styles",
-    },
-    defineField({ name: "backgroundImage", title: "Background image", type: "image", group: "styles", options: { hotspot: true } }),
+    defineField({ name: "name", title: "Internal name", type: "string", group: "container", initialValue: "Section", description: "Only shown in the Studio." }),
+    defineField({ name: "container", type: "container", group: "container", options: { collapsible: false } }),
+    defineField({ name: "hidden", title: "Hide on site", type: "boolean", group: "container", initialValue: false }),
+    { ...paddingField(), group: "style" },
+    { ...choiceField("theme", "Theme", [["light", "Light"], ["dark", "Dark"], ["brand", "Brand"]], "light", "radio", { description: "Cascades colors to every block inside." }), group: "style" },
+    defineField({ name: "fullHeight", title: "Full viewport height", type: "boolean", group: "style", initialValue: false, description: "Great for heroes." }),
+    defineField({ name: "backgroundImage", title: "Background image", type: "image", group: "style", options: { hotspot: true } }),
     sliderField({
       name: "overlayOpacity",
       title: "Overlay opacity",
       description: "Darkens the background image so text stays readable.",
-      group: "styles",
+      group: "style",
       min: 0,
       max: 90,
       step: 5,
@@ -271,10 +285,9 @@ export const section = defineType({
       initialValue: 40,
       hidden: ({ parent }) => !(parent as { backgroundImage?: { asset?: unknown } } | undefined)?.backgroundImage?.asset,
     }),
-    defineField({ name: "hidden", title: "Hide on site", type: "boolean", group: "content", initialValue: false }),
   ],
   preview: {
-    select: { name: "name", theme: "theme", content: "content", hidden: "hidden" },
+    select: { name: "name", theme: "theme", content: "container.content", hidden: "hidden" },
     prepare: ({ name, theme, content, hidden }) => ({
       title: name || "Section",
       subtitle: [hidden ? "Hidden" : "", `Section · ${theme ?? "light"} · ${content?.length ?? 0} block(s)`].filter(Boolean).join(" · "),
@@ -282,4 +295,4 @@ export const section = defineType({
   },
 });
 
-export const builderTypes = [section, eyebrow, heading, paragraph, button, buttonGroup, imageBlock, loopingVideo, card, grid, slider];
+export const builderTypes = [section, container, eyebrow, heading, paragraph, button, buttonGroup, imageBlock, loopingVideo, card, grid, slider];

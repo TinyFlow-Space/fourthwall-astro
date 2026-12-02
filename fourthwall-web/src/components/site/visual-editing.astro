@@ -11,7 +11,7 @@ const enabled = visualEditingEnabled || Astro.locals.preview;
   // Do not use Sanity's own <sanity-visual-editing> name for this initializer.
   class FourthwallVisualEditing extends HTMLElement {
     private dispose?: () => void;
-    private disposeCanvas?: () => void;
+    private canvas?: { dispose: () => void; holdRefresh: () => boolean };
     async connectedCallback() {
       const { enableVisualEditing } = await import("@sanity/visual-editing");
       if (!this.isConnected) return;
@@ -19,17 +19,22 @@ const enabled = visualEditingEnabled || Astro.locals.preview;
       this.dispose = enableVisualEditing({
         // Server-rendered pages re-fetch drafts on reload. Batch bursts of
         // mutations (typing, drag-and-drop saves) into a single reload.
-        refresh: (payload) =>
-          new Promise<void>((resolve) => {
+        refresh: (payload) => {
+          const mutation = payload.source === "mutation";
+          // Text typed on the canvas is already on the page.
+          if (mutation && this.canvas?.holdRefresh()) return false;
+          return new Promise<void>((resolve) => {
             clearTimeout(timer);
             timer = setTimeout(
               () => {
-                window.location.reload();
+                // Never reload over text that is being typed.
+                if (!mutation || !this.canvas?.holdRefresh()) window.location.reload();
                 resolve();
               },
-              payload.source === "mutation" ? 600 : 0,
+              mutation ? 600 : 0,
             );
-          }),
+          });
+        },
         history: {
           subscribe: (navigate) => {
             const sync = () =>
@@ -63,16 +68,16 @@ const enabled = visualEditingEnabled || Astro.locals.preview;
           },
         },
       });
-      // Drag, move and "+" insert tools — only inside the Studio's Presentation
-      // iframe, where edits can be saved through its document store.
+      // Inline text editing, drag, move and "+" insert — only inside the Studio's
+      // Presentation iframe, where edits can be saved through its document store.
       if (window.self !== window.top) {
         const { initCanvas } = await import("@/scripts/builder/canvas");
-        if (this.isConnected) this.disposeCanvas = initCanvas();
+        if (this.isConnected) this.canvas = initCanvas();
       }
     }
     disconnectedCallback() {
       this.dispose?.();
-      this.disposeCanvas?.();
+      this.canvas?.dispose();
     }
   }
   if (!customElements.get("fourthwall-visual-editing"))

@@ -1,7 +1,7 @@
 ---
 export const prerender = false;
 import { contentFor, type PageSection } from "@/lib/sanity/content";
-import { keyed, str } from "@/lib/builder";
+import { keyed, paddingClasses, str } from "@/lib/builder";
 import { ACCEPTS, homeContext, itemAttrs, slotAttrs } from "@/lib/canvas";
 const cms=contentFor(Astro.locals);
 import BaseLayout from "@/layouts/base-layout.astro";
@@ -82,8 +82,9 @@ const sectionListProps = ctx.editing
   {visible.map((section) => {
     const Component = isBuiltIn(section._type) ? builtIn[section._type] : undefined;
     const path = keyed("pageBuilder", section._key);
+    const padding = Component ? paddingClasses(section.padding) : [];
     const rendered = Component ? (
-      <Component />
+      padding.length ? <div class:list={["pb-padded", ...padding]}><Component /></div> : <Component />
     ) : (
       <BuilderSection section={section} path={path} ctx={ctx} />
     );

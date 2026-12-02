@@ -1,10 +1,11 @@
 ---
-import { alignClass, type Block } from "@/lib/builder";
+import { alignClass, type Block, type EditContext } from "@/lib/builder";
+import { textAttrs } from "@/lib/canvas";
 import ButtonLink from "../button-link.astro";
-interface Props { block: Block; attrs?: Record<string, string | undefined> }
-const { block, attrs } = Astro.props;
+interface Props { block: Block; attrs?: Record<string, string | undefined>; path: string; ctx: EditContext }
+const { block, attrs, path, ctx } = Astro.props;
 ---
 
 <div class:list={["pb-buttons", alignClass(block.align)]} {...attrs}>
-  <ButtonLink button={block} />
+  <ButtonLink button={block} text={textAttrs(ctx, `${path}.label`, "string")} />
 </div>

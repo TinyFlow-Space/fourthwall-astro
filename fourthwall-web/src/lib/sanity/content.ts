@@ -146,6 +146,7 @@ function pageSections(value: unknown): PageSection[] {
             _key: stegaClean(item._key),
             _type: stegaClean(item._type),
             hidden: item.hidden === true,
+            padding: stegaClean(item.padding),
           },
     );
 }

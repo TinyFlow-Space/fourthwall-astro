@@ -58,6 +58,24 @@ const SPACE: Record<string, string> = {
 };
 export const space = (value: unknown) => SPACE[str(value, "none")] ?? "0px";
 
+/** A value from a fixed list of presets, or the default. */
+export const oneOf = <T extends string>(value: unknown, options: readonly T[], fallback: T): T =>
+  options.includes(value as T) ? (value as T) : fallback;
+
+const PADDING = ["none", "sm", "md", "lg"] as const;
+/**
+ * Padding preset classes (`pb-pt-md`…). Builder sections fall back to Medium on
+ * every side; the site's own sections pass no fallback and keep their design
+ * unless a preset is chosen.
+ */
+export function paddingClasses(value: unknown, fallback?: (typeof PADDING)[number]): string[] {
+  const padding = (value ?? {}) as Record<string, unknown>;
+  return (["top", "bottom", "left", "right"] as const).flatMap((side) => {
+    const preset = PADDING.find((option) => option === padding[side]) ?? fallback;
+    return preset ? [`pb-p${side[0]}-${preset}`] : [];
+  });
+}
+
 /** Inline-margin variables used by max-width blocks; "auto" inherits. */
 export function alignClass(value: unknown): string | undefined {
   const align = str(value, "auto");

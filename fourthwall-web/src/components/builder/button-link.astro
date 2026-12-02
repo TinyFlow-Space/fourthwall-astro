@@ -4,8 +4,10 @@ import { str, type Block } from "@/lib/builder";
 interface Props {
   button: Partial<Block>;
   attrs?: Record<string, string | undefined>;
+  /** Inline-editing marker for the label. */
+  text?: Record<string, string | undefined>;
 }
-const { button, attrs } = Astro.props;
+const { button, attrs, text } = Astro.props;
 const href = safeHref(str(button.href)) ?? undefined;
 const newTab = button.newTab === true;
 const style = str(button.style, "primary");
@@ -19,6 +21,7 @@ const Tag = href ? "a" : "span";
   rel={href && (newTab || href.startsWith("http")) ? "noopener noreferrer" : undefined}
   class:list={["pb-btn", `pb-btn-${style}`, `pb-btn-${size}`, button.fullWidth === true && "pb-btn-full"]}
   {...attrs}
+  {...text}
 >
   {str(button.label, "Button")}
 </Tag>

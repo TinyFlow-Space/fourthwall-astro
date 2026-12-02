@@ -1,8 +1,9 @@
 ---
-import { alignClass, num, space, str, type Block } from "@/lib/builder";
+import { alignClass, num, space, str, type Block, type EditContext } from "@/lib/builder";
+import { textAttrs } from "@/lib/canvas";
 import RichText from "../rich-text.astro";
-interface Props { block: Block; attrs?: Record<string, string | undefined> }
-const { block, attrs } = Astro.props;
+interface Props { block: Block; attrs?: Record<string, string | undefined>; path: string; ctx: EditContext }
+const { block, attrs, path, ctx } = Astro.props;
 const maxWidth = typeof block.maxWidth === "number" ? `${num(block.maxWidth, 60)}ch` : undefined;
 ---
 
@@ -10,6 +11,7 @@ const maxWidth = typeof block.maxWidth === "number" ? `${num(block.maxWidth, 60)
   class:list={["pb-paragraph", `pb-paragraph-${str(block.size, "md")}`, `pb-color-${str(block.color, "muted")}`, alignClass(block.align)]}
   style={{ maxWidth, marginBottom: space(block.marginBottom) }}
   {...attrs}
+  {...textAttrs(ctx, `${path}.text`, "rich")}
 >
   <RichText value={block.text} />
 </div>
